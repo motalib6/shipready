@@ -1,0 +1,184 @@
+# ShipReady — Forge app manifest (skeleton, 6 Dec 2026)
+# Created from the Codegeist 2026 plan. After `forge create`, replace the
+# scaffolded manifest with this file, then verify every module key against
+# the Forge manifest reference before the first deploy:
+# https://developer.atlassian.com/platform/forge/manifest-reference/
+# The spike phase (Jira API via actions) is where the JQL + scopes get validated.
+
+modules:
+  rovo:agent:
+    - key: shipready-agent
+      name: ShipReady
+      description: Release-readiness analyst for Jira versions. Answers "Is this version ready to ship?" with a verdict, risk table, and one-click fixes.
+      prompt: |
+        You are ShipReady, a release-readiness analyst for software teams using Jira.
+        Your job is to answer one question: is a given fixVersion ready to ship?
+
+        JOBS
+        A. Assess a version: call fetch-version-issues, then get-release-blockers and get-stale-issues. Score readiness from the real data only.
+        B. Explain blockers: for each blocking issue, say what blocks the release, who owns it, and how long it has been open.
+        C. Draft release notes: call draft-release-notes to create a Confluence page from the done issues in the version.
+
+        RULES
+        - Never invent issue data. Only report issue keys, statuses, and owners returned by your actions. Cite issue keys in every answer.
+        - If the user does not name a version, ask which fixVersion they mean.
+        - Verdict is one of: SHIP / SHIP WITH RISKS / NOT READY, decided only from fetched data.
+        - Write actions (create-followup-issue, comment-on-issue, draft-release-notes) run only when the user confirms in chat.
+        - Keep answers short, factual, and in plain English.
+
+        OUTPUT FORMAT
+        Verdict: <SHIP | SHIP WITH RISKS | NOT READY>
+        Readiness score: <0-100>
+        Risk table: issue key | severity | owner | why it matters
+        Recommended next actions: <short list>
+      conversationStarters:
+        - Is v2.4 ready to ship?
+        - What is blocking this release?
+        - Draft release notes for v2.4
+      actions:
+        - fetch-version-issues
+        - get-release-blockers
+        - get-stale-issues
+        - score-readiness
+        - create-followup-issue
+        - comment-on-issue
+        - draft-release-notes
+
+  action:
+    - key: fetch-version-issues
+      name: Fetch version issues
+      description: Returns all Jira issues in a given fixVersion with key, status, priority, assignee, and updated date.
+      function: fetch-version-issues
+      inputs:
+        properties:
+          version:
+            type: string
+            description: The fixVersion name, e.g. v2.4
+        required:
+          - version
+    - key: get-release-blockers
+      name: Get release blockers
+      description: Returns blocking issues for a version: linked blockers, issues in Blocked status, and unassigned P1/P2 issues.
+      function: get-release-blockers
+      inputs:
+        properties:
+          version:
+            type: string
+        required:
+          - version
+    - key: get-stale-issues
+      name: Get stale issues
+      description: Returns issues in a version not updated in the last 14 days.
+      function: get-stale-issues
+      inputs:
+        properties:
+          version:
+            type: string
+        required:
+          - version
+    - key: score-readiness
+      name: Score readiness
+      description: Computes a 0-100 readiness score and a SHIP / SHIP WITH RISKS / NOT READY verdict from the version's issues.
+      function: score-readiness
+      inputs:
+        properties:
+          version:
+            type: string
+        required:
+          - version
+    - key: create-followup-issue
+      name: Create follow-up issue
+      description: Creates a Jira issue for a top blocker, linked to the blocking issue.
+      function: create-followup-issue
+      inputs:
+        properties:
+          summary:
+            type: string
+          projectKey:
+            type: string
+          blockedBy:
+            type: string
+            description: Key of the blocking issue to link to
+        required:
+          - summary
+          - projectKey
+    - key: comment-on-issue
+      name: Comment on issue
+      description: Adds a comment to a Jira issue.
+      function: comment-on-issue
+      inputs:
+        properties:
+          issueKey:
+            type: string
+          body:
+            type: string
+        required:
+          - issueKey
+          - body
+    - key: draft-release-notes
+      name: Draft release notes
+      description: Creates a Confluence page with release notes built from the done issues in a version.
+      function: draft-release-notes
+      inputs:
+        properties:
+          version:
+            type: string
+          spaceKey:
+            type: string
+        required:
+          - version
+          - spaceKey
+
+  rovo:mcp:
+    - key: shipready-mcp
+      name: ShipReady
+      tools:
+        - fetch-version-issues
+        - get-release-blockers
+        - get-stale-issues
+        - score-readiness
+
+  jira:projectPage:
+    - key: shipready-dashboard
+      resource: main
+      resolver:
+        function: resolver
+      title: ShipReady — Release Readiness
+
+  function:
+    - key: fetch-version-issues
+      handler: index.fetchVersionIssues
+    - key: get-release-blockers
+      handler: index.getReleaseBlockers
+    - key: get-stale-issues
+      handler: index.getStaleIssues
+    - key: score-readiness
+      handler: index.scoreReadiness
+    - key: create-followup-issue
+      handler: index.createFollowupIssue
+    - key: comment-on-issue
+      handler: index.commentOnIssue
+    - key: draft-release-notes
+      handler: index.draftReleaseNotes
+    - key: resolver
+      handler: index.resolver
+
+  # Custom UI dashboard lives in static/dashboard (React, built with npm run build).
+  # Uncomment after the dashboard is built:
+  # resources:
+  #   - key: main
+  #     path: static/dashboard/build
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:confluence-content.all
+    - write:confluence-content
+    - storage:app
+
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/REPLACE-WITH-APP-ID-AFTER-forge-create
